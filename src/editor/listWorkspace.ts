@@ -1,4 +1,5 @@
 import { reEditLogHeader } from '../logManager/logHeader'
+import type { LogItem } from '../logManager/types'
 
 export const PENDING_WINDOW = '待分拣'
 // Group labels stay compatible with the existing parser and all existing exporters.
@@ -13,6 +14,7 @@ export interface WorkspaceEntry {
   window: string
   scene: string
   source: string
+  original?: Pick<LogItem, 'IMUserId' | 'isDice'>
 }
 export interface WorkspaceState {
   entries: WorkspaceEntry[]
@@ -28,14 +30,18 @@ export const entryId = () => `log-${++sequence}`
 const blockId = () => `block-${++sequence}`
 export const validGroupName = (name: string) => !!name.trim() && !/[\[\]\r\n]/.test(name) && !name.includes(SCENE_SEPARATOR)
 
-export function parseWorkspace(text: string, source = '当前日志', defaultWindow = 'main'): WorkspaceState {
+export function parseWorkspace(text: string, source = '当前日志', defaultWindow = 'main', items: LogItem[] = []): WorkspaceState {
   const normalized = text.replace(/\r\n/g, '\n')
   const matches = [...normalized.matchAll(new RegExp(reEditLogHeader.source, 'gm'))]
+  const messages = items.filter(item => !item.isRaw)
   const entries = matches.map((m, index): WorkspaceEntry => {
     const group = m[10] || defaultWindow
     const split = group.indexOf(SCENE_SEPARATOR)
+    const account = m[2]?.slice(1, -1) || ''
+    const item = messages[index]
     return {
-      id: entryId(), name: m[1], account: m[2]?.slice(1, -1) || '',
+      id: entryId(), name: m[1], account,
+      original: item?.nickname === m[1] && (!account || item.IMUserId === account) ? item : undefined,
       expression: m[5] || '', time: ((m[7] || '') + m[8]).trim(),
       text: normalized.slice(m.index! + m[0].length, matches[index + 1]?.index ?? normalized.length).replace(/^\n/, '').replace(/\n+$/, ''),
       window: split < 0 ? group : group.slice(0, split),
@@ -62,7 +68,7 @@ export function reconcileWorkspace(previous: WorkspaceState, next: WorkspaceStat
     if (index < 0) index = remaining.findIndex(old => old.name === entry.name && old.account === entry.account && old.time === entry.time)
     if (index < 0) return entry
     const old = remaining.splice(index, 1)[0]
-    return { ...entry, id: old.id, source: old.source }
+    return { ...entry, id: old.id, source: old.source, original: entry.original ?? old.original }
   })
   return normalizeBlocks({ ...next, blocks: previous.blocks, windows: [...new Set([...previous.windows, ...next.windows])] })
 }

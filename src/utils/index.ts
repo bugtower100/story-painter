@@ -1,3 +1,5 @@
+import type { CharItem } from '../logManager/types'
+
 export * from './types';
 export * from './rkey';
 // export * from './helpers';
@@ -149,6 +151,15 @@ export function msgAtFormat(msg: string, pcList: any) {
     msg = msg.replace(kookAtPattern, `@${i.name}`);
   }
   return msg;
+}
+
+export function hasVisibleMessageText(text: string, options: { imageHide: boolean; offTopicHide: boolean; commandHide: boolean; userIdHide: boolean }, pcList: CharItem[], isDice = false) {
+  text = msgImageFormat(text, options)
+  if (/\[CQ:at,|&lt;@|\(met\)/.test(text)) text = msgAtFormat(text, pcList)
+  text = msgOffTopicFormat(text, options, isDice)
+  text = msgCommandFormat(text, options)
+  text = msgIMUseridFormat(text, options, isDice)
+  return msgOffTopicFormat(text, options, isDice).trim() !== ''
 }
 
 export function escapeHTML(html: string) {

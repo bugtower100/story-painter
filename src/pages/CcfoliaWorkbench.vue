@@ -146,7 +146,7 @@ import { builtinStyleInfo } from '~/utils/logStyleCatalog'
 import LogStyleSketch from '~/components/LogStyleSketch.vue'
 import { exportFileHtmlBubbleSingle } from '~/utils/exporter'
 import { printLog } from '~/utils/printLog'
-import { msgImageFormat, msgAtFormat, msgOffTopicFormat, msgCommandFormat, msgIMUseridFormat } from '~/utils'
+import { hasVisibleMessageText } from '~/utils'
 
 const props = defineProps<{ items: LogItem[]; channelNames: string[]; outline: { id: string; block: boolean; name: string; preview: string; count: number; channel: string; index: number }[] }>()
 const emit = defineEmits<{
@@ -221,12 +221,7 @@ const messageText = ref('')
 watch(activeMessage, item => { messageText.value = item?.message.replace(/\n+$/, '') || '' }, { immediate: true })
 const exportItems = computed(() => props.items.filter(item => {
   if (item.isRaw || store.pcMap.get(`${item.nickname}-${item.IMUserId}`)?.role === '隐藏') return false
-  let text = msgImageFormat(item.message, store.exportOptions)
-  text = msgAtFormat(text, store.pcList)
-  text = msgOffTopicFormat(text, store.exportOptions, item.isDice)
-  text = msgCommandFormat(text, store.exportOptions)
-  text = msgIMUseridFormat(text, store.exportOptions, item.isDice)
-  return msgOffTopicFormat(text, store.exportOptions, item.isDice).trim() !== ''
+  return hasVisibleMessageText(item.message, store.exportOptions, store.pcList, item.isDice)
 }))
 const channels = computed(() => {
   const counts = new Map<string, { name: string; count: number; total: number }>()
@@ -257,7 +252,7 @@ function dropOutline(event: DragEvent, target: string) {
 }
 function focusIndex(index: number) {
   const item = allMessages.value[index], position = exportItems.value.indexOf(item)
-  if (position < 0) { message.info('该发言被当前导出过滤设置隐藏，可在频道与编排中编辑'); return }
+  if (position < 0) { message.info('该发言已被当前过滤设置隐藏。'); return }
   const changedChannel = !!activeChannel.value
   activeChannel.value = ''; selectMessage(item)
   if (changedChannel || position >= renderedItems.length || updating.value) {

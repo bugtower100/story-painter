@@ -13,7 +13,7 @@
     </details>
     <div class="lw-search">
       <input ref="searchInput" v-model="query" type="search" aria-label="搜索日志" placeholder="搜索正文、角色、内容块或来源…" @keydown.enter.prevent="jumpSearch($event.shiftKey ? -1 : 1)" />
-      <span aria-live="polite">{{ query ? `${hitPosition} / ${hits.length}` : `${state.entries.length} 条发言` }}</span>
+      <span aria-live="polite">{{ query ? `${hitPosition} / ${hits.length}` : `${visibleEntries.length} 条发言` }}</span>
       <button :disabled="!hits.length" aria-label="上一个搜索结果" @click="jumpSearch(-1)">↑</button><button :disabled="!hits.length" aria-label="下一个搜索结果" @click="jumpSearch(1)">↓</button>
       <select v-model="sourceFilter" aria-label="筛选来源"><option value="">全部来源</option><option v-for="source in sources" :key="source">{{ source }}</option></select>
       <select v-model="windowFilter" aria-label="筛选窗口"><option value="">全部窗口</option><option v-for="window in allWindows" :key="window">{{ window }}</option></select>
@@ -23,24 +23,24 @@
       <template v-if="selectedIds.length"><button @click="openBlock('create')">组成内容块</button><button :disabled="!selectedIds.some(id => blockNames.has(id))" @click="change(extractBlockEntries(state, selectedIds))">移出内容块</button><button :disabled="selectedIds.length < 2" @click="mergeSelected">合并发言</button><button @click="remove(selectedIds)">删除选中</button></template>
       <template v-if="layout === 'board'"><select v-model="moveTo" aria-label="修改窗口归属"><option value="" disabled>修改窗口归属…</option><option v-for="window in allWindows" :key="window">{{ window }}</option></select><button :disabled="!selectedIds.length || !moveTo" @click="move(selectedIds, moveTo)">确认改窗</button></template>
     </div>
-    <div v-if="layout === 'blocks'" class="lw-toolbar lw-block-toolbar"><span>{{ state.blocks.length }} 个内容块 · 已选 {{ selectedBlockIds.length }} 块</span><button :disabled="selectedBlockIds.length < 2" @click="openBlock('merge')">合并选中块</button><button :disabled="!selectedBlockIds.length" @click="change(dissolveContentBlocks(state, selectedBlockIds))">解除选中块</button></div>
+    <div v-if="layout === 'blocks'" class="lw-toolbar lw-block-toolbar"><span>{{ visibleUnits.filter(unit => unit.blockId).length }} 个内容块 · 已选 {{ selectedBlockIds.length }} 块</span><button :disabled="selectedBlockIds.length < 2" @click="openBlock('merge')">合并选中块</button><button :disabled="!selectedBlockIds.length" @click="change(dissolveContentBlocks(state, selectedBlockIds))">解除选中块</button></div>
     <p class="lw-help">{{ layout === 'board' ? '按窗口对照内容；最终阅读顺序请看「顺序列表」或「内容块编排」。拖动只调整顺序，修改窗口归属请用「确认改窗」。' : layout === 'blocks' ? '按最终阅读顺序排列。拖动块头的 ⠿ 或使用 ↑ ↓ 穿插内容；同一窗口的块始终独立，勾选块后才会合并。' : '勾选几条发言，点击「组成内容块」即可一起移动；无需分块的内容仍可逐条整理。双击正文可编辑。' }}</p>
-    <p v-if="layout === 'blocks' && (windowFilter || sourceFilter)" class="lw-help">筛选显示包含匹配发言的完整内容块；整块移动包含其中全部发言。</p>
+    <p v-if="layout === 'blocks' && (windowFilter || sourceFilter)" class="lw-help">显示含匹配发言的内容块。移动整块时，块内全部发言随之移动。</p>
     <div v-if="layout !== 'board'" class="lw-list-layout">
       <div class="lw-list-main">
         <VirtualList v-if="layout === 'list'" ref="listRef" class="lw-scroll" data-key="id" :data-sources="visibleEntries" :data-component="LogListEditorItem" :extra-props="itemProps" :estimate-size="210" :keeps="25" />
         <VirtualList v-else ref="blocksRef" class="lw-scroll" data-key="id" :data-sources="visibleUnits" :data-component="ContentBlockItem" :extra-props="blockProps" :estimate-size="200" :keeps="20" />
         <p v-if="!visibleEntries.length" class="lw-empty">{{ state.entries.length ? '当前筛选下没有发言。' : '暂无可整理的发言，请导入日志。原有文本仍保留在文本编辑中。' }}</p>
       </div>
-      <aside class="lw-outline" aria-label="窗口统计"><h3>窗口统计</h3><button :aria-pressed="!windowFilter" @click="windowFilter = ''">全部窗口 <b>{{ state.entries.length }}</b></button>
+      <aside class="lw-outline" aria-label="窗口统计"><h3>窗口统计</h3><button :aria-pressed="!windowFilter" @click="windowFilter = ''">全部窗口 <b>{{ filteredEntries.length }}</b></button>
         <div v-for="window in displayedWindows" :key="window" class="lw-outline-group"><button :aria-pressed="windowFilter === window" @click="windowFilter = window"><i :style="{ background: getColor(window) }"></i>{{ window }}<b>{{ countWindow(window) }}</b></button></div>
       </aside>
     </div>
     <div v-else class="lw-board" aria-label="窗口对照">
       <section v-for="window in boardWindows" :key="window" class="lw-column" :data-window="window" :style="{ '--window-color': getColor(window) }">
-        <header class="lw-column-head"><div><span class="lw-window-number">{{ windowNumber(window) }}</span><strong>{{ window }}</strong><b>{{ countWindow(window) }}</b></div><div class="lw-column-actions"><button v-if="window !== PENDING_WINDOW" :aria-label="'重命名窗口 ' + window" @click="openWindow(window)">重命名</button><button :disabled="!countWindow(window)" :aria-label="'导出窗口 ' + window" @click="exportWindow(window)">导出 TXT</button><button v-if="window !== PENDING_WINDOW" :aria-label="'移除窗口 ' + window" @click="removeWindow(window)">移回待分拣</button></div></header>
+        <header class="lw-column-head"><div><span class="lw-window-number">{{ windowNumber(window) }}</span><strong>{{ window }}</strong><b>{{ countWindow(window) }}</b></div><div class="lw-column-actions"><button v-if="window !== PENDING_WINDOW" :aria-label="'重命名窗口 ' + window" @click="openWindow(window)">重命名</button><button :disabled="!hasWindowEntries(window)" :aria-label="'导出窗口 ' + window" @click="exportWindow(window)">导出 TXT</button><button v-if="window !== PENDING_WINDOW" :aria-label="'移除窗口 ' + window" @click="removeWindow(window)">移回待分拣</button></div></header>
         <VirtualList :ref="(el: any) => { if (el) boardRefs[window] = el }" class="lw-scroll" data-key="id" :data-sources="visibleEntries.filter(e => e.window === window)" :data-component="LogListEditorItem" :extra-props="itemProps" :estimate-size="220" :keeps="15" />
-        <p v-if="!visibleEntries.some(e => e.window === window)" class="lw-empty">{{ countWindow(window) ? '记录已被筛选隐藏' : '暂无发言，可在导入时指定此窗口' }}</p>
+        <p v-if="!visibleEntries.some(e => e.window === window)" class="lw-empty">{{ hasWindowEntries(window) ? '记录已被筛选隐藏' : '暂无发言，可在导入时指定此窗口' }}</p>
       </section>
     </div>
     <p class="lw-help">导出使用当前编排顺序，保留窗口和时间；内容块名称不写入正文。分块、来源标记与最近 20 步撤销仅保留在当前页面，刷新后不会恢复。</p>
@@ -69,14 +69,17 @@ import ContentBlockItem from '../components/ContentBlockItem.vue'
 import { PENDING_WINDOW, WorkspaceHistory, chronologicalEntries, contentUnits, createContentBlock, dissolveContentBlocks, entryId, extractBlockEntries, mergeContentBlocks, mergeParagraphs, moveEntries, normalizeBlocks, parseWorkspace, reconcileWorkspace, renameWindow, reorderContentUnits, reorderEntries, serializeWorkspace, splitParagraphs, validGroupName } from '../editor/listWorkspace'
 import type { WorkspaceEntry, WorkspaceState } from '../editor/listWorkspace'
 import { LogManager } from '../logManager/logManager'
+import type { LogItem } from '../logManager/types'
 import { readLogFile } from '../logManager/importers/SealChatLogImporter'
 import { useStore } from '../store'
+import { hasVisibleMessageText } from '../utils'
 import '../styles/workspace.scss'
 
-const props = defineProps<{ initialContent: string; active: boolean; sourceName: string; documentVersion: number }>()
+const props = defineProps<{ initialContent: string; items: LogItem[]; active: boolean; sourceName: string; documentVersion: number }>()
 const emit = defineEmits<{ 'update:content': [text: string] }>()
 const message = useMessage()
-const state = ref(parseWorkspace(props.initialContent, props.sourceName))
+const store = useStore()
+const state = ref(parseWorkspace(props.initialContent, props.sourceName, 'main', props.items))
 const history = reactive(new WorkspaceHistory())
 const layout = ref<'list' | 'blocks' | 'board'>('list')
 const root = ref<HTMLElement>()
@@ -89,28 +92,41 @@ const selectedBlockIds = ref<string[]>([]), expandedIds = ref<string[]>([])
 const showGuide = ref(false)
 const query = ref(''), sourceFilter = ref(''), windowFilter = ref(''), moveTo = ref('')
 const highlightedId = ref('')
+const editingId = ref('')
+const filteredEntries = computed(() => state.value.entries.filter(entry => {
+  const account = entry.account || entry.original?.IMUserId || ''
+  if (store.pcMap.get(`${entry.name}-${account}`)?.role === '隐藏') return false
+  // A blank row can be filled in, and an active edit stays mounted until it is committed.
+  return entry.id === editingId.value || !entry.text.trim() ||
+    hasVisibleMessageText(entry.text, store.exportOptions, store.pcList, entry.original?.isDice)
+}))
 const allWindows = computed(() => [PENDING_WINDOW, ...state.value.windows])
-const displayedWindows = computed(() => allWindows.value.filter(w => w !== PENDING_WINDOW || state.value.entries.some(e => e.window === w)))
+const hasWindowEntries = (window: string) => state.value.entries.some(e => e.window === window)
+const displayedWindows = computed(() => allWindows.value.filter(w => w !== PENDING_WINDOW || hasWindowEntries(w)))
 const boardWindows = computed(() => windowFilter.value ? displayedWindows.value.filter(w => w === windowFilter.value) : displayedWindows.value)
 const windowNumber = (window: string) => { const index = allWindows.value.indexOf(window); return index > 0 && index <= 9 ? index : '·' }
-const sources = computed(() => [...new Set(state.value.entries.map(e => e.source))])
+const sources = computed(() => [...new Set(filteredEntries.value.map(e => e.source))])
 watch([sources, allWindows], () => {
   if (!sources.value.includes(sourceFilter.value)) sourceFilter.value = ''
   if (!allWindows.value.includes(windowFilter.value)) windowFilter.value = ''
 })
-const visibleEntries = computed(() => state.value.entries.filter(e => (!sourceFilter.value || e.source === sourceFilter.value) && (!windowFilter.value || e.window === windowFilter.value)))
-const units = computed(() => contentUnits(state.value))
+const visibleEntries = computed(() => filteredEntries.value.filter(e => (!sourceFilter.value || e.source === sourceFilter.value) && (!windowFilter.value || e.window === windowFilter.value)))
+const units = computed(() => contentUnits({ ...state.value, entries: filteredEntries.value }))
 const visibleUnits = computed(() => { const ids = new Set(visibleEntries.value.map(e => e.id)); return units.value.filter(unit => unit.entries.some(e => ids.has(e.id))) })
 const blockNames = computed(() => new Map(state.value.blocks.flatMap(block => block.entryIds.map(id => [id, block.name] as const))))
-watch(() => state.value.blocks, blocks => {
-  const ids = new Set(blocks.map(block => block.id))
+watch(filteredEntries, entries => {
+  const ids = new Set(entries.map(entry => entry.id))
+  selectedIds.value = selectedIds.value.filter(id => ids.has(id))
+})
+watch(units, units => {
+  const ids = new Set(units.filter(unit => unit.blockId).map(unit => unit.id))
   selectedBlockIds.value = selectedBlockIds.value.filter(id => ids.has(id))
   expandedIds.value = expandedIds.value.filter(id => ids.has(id))
 })
 const hits = computed(() => query.value.trim() ? visibleEntries.value.filter(e => [e.name, e.account, e.text, e.source, e.window, e.scene, blockNames.value.get(e.id) || ''].some(value => value.toLocaleLowerCase().includes(query.value.trim().toLocaleLowerCase()))) : [])
 const hitPosition = computed(() => Math.max(0, hits.value.findIndex(e => e.id === highlightedId.value) + 1))
 const allSelected = computed(() => !!visibleEntries.value.length && visibleEntries.value.every(e => selectedIds.value.includes(e.id)))
-const countWindow = (window: string) => state.value.entries.filter(e => e.window === window).length
+const countWindow = (window: string) => filteredEntries.value.filter(e => e.window === window).length
 const colors = ['#8b907e', '#ac8abc', '#98a76d', '#bd9299', '#b9a683', '#919ba3']
 const getColor = (window: string) => colors[Math.max(0, allWindows.value.indexOf(window)) % colors.length]
 let syncTimer: ReturnType<typeof setTimeout> | undefined
@@ -125,22 +141,21 @@ const flushPendingChanges = () => {
   emit('update:content', lastPublished)
 }
 const scheduleSync = () => { dirty = true; clearTimeout(syncTimer); syncTimer = setTimeout(flushPendingChanges, 350) }
-const finishEdit = () => { typing = false; flushPendingChanges() }
+const finishEdit = () => { editingId.value = ''; typing = false; flushPendingChanges() }
 const change = (next: WorkspaceState, inTyping = false) => {
   if (next === state.value) return
   if (!inTyping || !typing) history.record(state.value)
   typing = inTyping
   state.value = normalizeBlocks(next)
-  selectedIds.value = selectedIds.value.filter(id => next.entries.some(e => e.id === id))
   scheduleSync()
 }
 watch(() => [props.initialContent, props.documentVersion] as const, ([text, version], [, previousVersion]) => {
-  const parsed = parseWorkspace(text, props.sourceName)
+  const parsed = parseWorkspace(text, props.sourceName, 'main', props.items)
   const normalized = serializeWorkspace(parsed)
   // A pending echo of our last edit must not replace a newer undo/redo state.
   if (version === previousVersion && normalized === lastPublished) { lastPublished = null; return }
   if (version === previousVersion && normalized === serializeWorkspace(state.value)) return
-  clearTimeout(syncTimer); dirty = false; typing = false
+  clearTimeout(syncTimer); dirty = false; typing = false; editingId.value = ''
   lastPublished = null
   state.value = version === previousVersion ? reconcileWorkspace(state.value, parsed) : parsed
   history.clear(); selectedIds.value = []; selectedBlockIds.value = []; highlightedId.value = ''
@@ -153,6 +168,7 @@ const select = (id: string, checked: boolean) => { selectedIds.value = checked ?
 const selectVisible = (checked: boolean) => { selectedIds.value = checked ? visibleEntries.value.map(e => e.id) : [] }
 const edit = (id: string, patch: Partial<WorkspaceEntry>, inTyping = false) => {
   if (patch.expression && /[\s\[]/.test(patch.expression)) { message.warning('差分标签不能包含空白或方括号。'); return }
+  if (inTyping) editingId.value = id
   change({ ...state.value, entries: state.value.entries.map(e => e.id === id ? { ...e, ...patch } : e) }, inTyping)
 }
 const remove = (ids: string[]) => change({ ...state.value, entries: state.value.entries.filter(e => !ids.includes(e.id)) })
@@ -265,7 +281,7 @@ const saveInsert = () => {
   const entries = [...state.value.entries], index = entries.findIndex(e => e.id === insertAfter.value)
   if (index < 0) return
   const id = entryId()
-  entries.splice(index + 1, 0, { ...entries[index], ...insertForm, name, account, expression, id, source: '手动添加' })
+  entries.splice(index + 1, 0, { ...entries[index], ...insertForm, name, account, expression, id, source: '手动添加', original: undefined })
   const blocks = state.value.blocks.map(block => ({ ...block, entryIds: block.entryIds.flatMap(entryId => entryId === insertAfter.value ? [entryId, id] : [entryId]) }))
   change({ ...state.value, entries, blocks }); showInsert.value = false
 }
@@ -294,11 +310,10 @@ const importFiles = async () => {
       const result = manager.parse(text)
       if (!result?.items.length) throw new Error(`${file.name} 未识别到日志发言，请先在文本编辑中导入并转换格式。`)
       const normalized = (result.startText || '') + manager.exporters.editLog.doExport(result.items)!.text
-      const parsed = parseWorkspace(normalized, file.name)
+      const parsed = parseWorkspace(normalized, file.name, 'main', result.items)
       return { ...parsed, importedInfo: result, entries: parsed.entries.map(e => ({ ...e, window: pending ? PENDING_WINDOW : labels[index].trim(), scene: pending ? '' : e.scene })) }
     }))
     const entries = [...state.value.entries, ...imported.flatMap(s => s.entries)]
-    const store = useStore()
     for (const source of imported) {
       store.importCharacterAssets(source.importedInfo.characterAssets)
       store.updatePcList(source.importedInfo.charInfo)

@@ -102,7 +102,7 @@
             <div class="sp-editor-content">
               <code-mirror v-show="!previewActive && editorMode === 'text'" ref="editor" @change="onChange" />
               <Teleport v-if="listVisited || showWorkbench" defer :to="showWorkbench ? '#workbench-list-editor' : 'body'" :disabled="!showWorkbench">
-                <log-list-editor v-show="showWorkbench || (editorMode === 'list' && !previewActive)" ref="listEditor" :initial-content="editorText" :active="showWorkbench || (editorMode === 'list' && !previewActive)" :source-name="sourceName" :document-version="documentVersion" @update:content="onListEditorUpdate" />
+                <log-list-editor v-show="showWorkbench || (editorMode === 'list' && !previewActive)" ref="listEditor" :initial-content="editorText" :items="logMan.curItems" :active="showWorkbench || (editorMode === 'list' && !previewActive)" :source-name="sourceName" :document-version="documentVersion" @update:content="onListEditorUpdate" />
               </Teleport>
               <preview-main-noavatar :is-show="isShowPreview" :preview-items="previewItems" />
               <preview-bbs :is-show="isShowPreviewBBS" :preview-items="previewItems" />
@@ -142,7 +142,7 @@ import PreviewTableTR from './components/previews/preview-table-tr.vue'
 import PreviewTableTRNoavatar from './components/previews/preview-table-tr-noavatar.vue'
 import { LogItem, CharItem, packNameId } from "./logManager/types";
 import { setCharInfo } from './logManager/importers/_logImpoter'
-import { applyQQImageRKeyReplacement, shouldApplyQQImageRKeyReplacement, msgCommandFormat, msgImageFormat, msgIMUseridFormat, msgOffTopicFormat, msgAtFormat } from "./utils";
+import { applyQQImageRKeyReplacement, shouldApplyQQImageRKeyReplacement, hasVisibleMessageText } from "./utils";
 import { NButton, useMessage, useModal, useNotification } from "naive-ui";
 import { LogoGithub, Delete as IconDelete } from '@vicons/carbon'
 import { useDark, useToggle } from '@vueuse/core'
@@ -633,24 +633,12 @@ const previewItems = ref<LogItem[]>([])
 function showPreview() {
   let tmp = []
   let index = 0;
-  const offTopicHide = store.exportOptions.offTopicHide;
   console.log('当前日志条目数量: ', logMan.curItems.length)
 
   for (let i of logMan.curItems) {
     if (i.isRaw) continue;
 
-    // // 处理ot
-    // if (offTopicHide && !i.isDice) {
-    //   const msg = i.message.replaceAll(/^[(（].+?$/gm, '') // 【
-    //   if (msg.trim() === '') continue;
-    // }
-    let msg = msgImageFormat(i.message, store.exportOptions);
-    msg = msgAtFormat(msg, store.pcList);
-    msg = msgOffTopicFormat(msg, store.exportOptions, i.isDice);
-    msg = msgCommandFormat(msg, store.exportOptions);
-    msg = msgIMUseridFormat(msg, store.exportOptions, i.isDice);
-    msg = msgOffTopicFormat(msg, store.exportOptions, i.isDice); // 再过滤一次
-    if (msg.trim() === '') continue;
+    if (!hasVisibleMessageText(i.message, store.exportOptions, store.pcList, i.isDice)) continue;
 
     i.index = index;
     tmp.push(i);
